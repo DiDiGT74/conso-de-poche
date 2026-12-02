@@ -1364,17 +1364,21 @@ function renderEauUse(){
   $("wuM").textContent = fL(mUse);
   const dIn = nowD ? nowD.getDate() : 0;
   $("wuMN").textContent = mUse != null && dIn ? (inE ? `${fC(mUse / dIn)}/jour` : `${fr(mUse / dIn, 0)} L/jour`) : " ";
-  if (days.length){
+  // Barres par jour : uniquement les jours du mois choisi dans le graphique « Par mois » (mois le plus récent par défaut).
+  const drawDays = mk => {
+    const sub = days.filter(x => x.d.slice(0, 7) === mk);
+    if (!sub.length){ $("cWu").hidden = true; $("cWuPick").innerHTML = ""; $("wuDayMsg").hidden = false; $("wuDayMsg").textContent = days.length ? `Pas de relevé jour par jour pour ${moFr(mk)}.` : "Les barres par jour apparaissent après deux lectures du compteur."; return; }
     $("cWu").hidden = false; $("wuDayMsg").hidden = true;
-    const it = days.slice(-30).map(x => ({key: x.d, label: dow3(x.d) + " " + x.d.slice(8, 10), v: {L: inE ? x.L / 1000 * pm : x.L}, x}));
-    barChart($("cWu"), it, [{key: "L", color: "#4D8DFF"}], {unit: inE ? " €" : " L", money: inE, aria: "Eau consommée par jour", onPick: o => pickTable($("cWuPick"), [["Jour", dow3(o.x.d) + " " + shortDay(o.x.d) + (o.x.n > 1 ? `<small>moyenne sur ${o.x.n} j</small>` : "")], ["Eau", fV(o.x.L)], ["Coût", fC(o.x.L), true]])});
-  } else { $("cWu").hidden = true; $("cWuPick").innerHTML = ""; $("wuDayMsg").hidden = false; }
+    const it = sub.map(x => ({key: x.d, label: String(+x.d.slice(8, 10)), v: {L: inE ? x.L / 1000 * pm : x.L}, x}));
+    barChart($("cWu"), it, [{key: "L", color: "#4D8DFF"}], {unit: inE ? " €" : " L", money: inE, every: it.length > 10 ? 5 : 1, aria: "Eau consommée par jour en " + moFr(mk), onPick: o => pickTable($("cWuPick"), [["Jour", dow3(o.x.d) + " " + shortDay(o.x.d) + (o.x.n > 1 ? `<small>moyenne sur ${o.x.n} j</small>` : "")], ["Eau", fV(o.x.L)], ["Coût", fC(o.x.L), true]])});
+  };
+  const lastMk = days.length ? days[days.length - 1].d.slice(0, 7) : (nowD ? nowD.toLocaleDateString("sv-SE", {timeZone: "Europe/Paris"}).slice(0, 7) : "");
   if (mo.length && D.eauMd){
     const ref = D.eauMd.slice(0, 7), y0 = +ref.slice(0, 4), m0 = +ref.slice(5, 7) - 1;
     const it = mo.map((v, i) => { const dt = new Date(y0, m0 - (mo.length - i), 1), k = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0"), nd = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate(); return {key: k, label: MOIS[dt.getMonth()].slice(0, 4), v: {L: inE ? v / 1000 * pm : v / 1000}, k, L: v, nd}; });
     if (mUse != null){ const dt = new Date(y0, m0, 1), k = ref; it.push({key: k, label: MOIS[m0].slice(0, 4) + "…", v: {L: inE ? mUse / 1000 * pm : mUse / 1000}, k, L: mUse, nd: dIn || 1, cur: true}); }
-    barChart($("cWuM"), it, [{key: "L", color: "#5FD3A0"}], {unit: inE ? " €" : " m³", money: inE, aria: "Eau consommée par mois", onPick: o => pickTable($("cWuMPick"), [["Mois", moFr(o.k) + (o.cur ? "<small>en cours</small>" : "")], ["Eau", fV(o.L)], ["Coût", fC(o.L), true], ["Par jour", fr(o.L / o.nd, 0) + " L"]])});
-  }
+    barChart($("cWuM"), it, [{key: "L", color: "#5FD3A0"}], {unit: inE ? " €" : " m³", money: inE, aria: "Eau consommée par mois", onPick: o => { pickTable($("cWuMPick"), [["Mois", moFr(o.k) + (o.cur ? "<small>en cours</small>" : "")], ["Eau", fV(o.L)], ["Coût", fC(o.L), true], ["Par jour", fr(o.L / o.nd, 0) + " L"]]); drawDays(o.k); }});
+  } else drawDays(lastMk);
   $("wuNote").textContent = (now ? `Index ${fr(now[1] / 1000, 3)} m³ (lu ${nowD.toLocaleDateString("fr-FR", {day: "numeric", month: "numeric"})}). ` : "") + "Compteur lu chaque matin de semaine. Bleu : par jour ; vert : par mois." + (pm > 0 ? ` Coût : ${fr(pm, 2)} €/m³ TTC (part variable de la dernière facture, sans l'abonnement).` : "");
 }
 // ---------- Eau : factures CCFU (onglet Eau_Factures de « HA données ») ----------
