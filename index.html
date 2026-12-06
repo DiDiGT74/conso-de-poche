@@ -443,10 +443,11 @@ input,select{width:100%;min-width:0;font:inherit;font-size:16px;color:var(--ice)
   <!-- COÛTS PAR POSTE -->
   <div class="view" id="vCouts" hidden>
     <section class="block" id="chaufSec">
-      <h2>Coût des granulés</h2>
+      <h2>Coût du chauffage</h2>
       <div id="chaufRows"><p class="empty">En attente des chiffres.</p></div>
       <div id="chaufChartW" hidden>
-        <p class="foot" style="margin:12px 0 4px">Granulés brûlés par jour (30 jours)</p>
+        <p class="foot" style="margin:12px 0 4px">Coût par jour, 30 jours</p>
+        <div class="legend"><span style="--c:#5FD3A0">PAC</span><span style="--c:#F5B83D">Poêle</span></div>
         <div class="chart" id="cChauf"></div>
         <div class="pick" id="cChaufPick" aria-live="polite"></div>
       </div>
@@ -1124,7 +1125,7 @@ function ensureDV(force){
   if (!KEY() || (DV && !force)) { renderExtras(); return; }
   loadDev(!!force).then(renderExtras).catch(() => { renderExtras(); });
 }
-function renderExtras(){ for (const f of [renderPoele]){ try{ f(); }catch(e){ console.error(e); } } }
+function renderExtras(){ for (const f of [renderPoele, renderChauf]){ try{ f(); }catch(e){ console.error(e); } } }
 const SOL_COST = 1050, SOL_DATE = "2026-08-31";
 const SOL_F = [.35, .55, .85, 1.1, 1.25, 1.35, 1.4, 1.25, .95, .65, .4, .3], SOL_FM = SOL_F.reduce((a, b) => a + b, 0) / 12;
 const WX = {sunny:["Ensoleillé","<circle cx='12' cy='12' r='4'/><path d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/>"],
@@ -1260,24 +1261,28 @@ function renderChauf(){
   const C = H && H.chauf, el = $("chaufRows");
   if (!C || !C.days){ const err = H && (H.errs || []).find(e => /chauffage/i.test(e)); el.innerHTML = `<p class="empty">${!H || histStale() ? "Chargement des relevés du poêle…" : err ? "Calcul du poêle en erreur : " + esc(String(err)) : "Pas encore de relevés du poêle cette saison."}</p>`; $("chaufChartW").hidden = true; $("chaufNote").textContent = ""; return; }
   const pk = ok_(C.prix) && C.kgSac ? C.prix / C.kgSac : null, eur = kg => pk != null ? kg * pk : null;
+  // PAC : kWh et € du jour (données « dev », € au prix moyen payé ce jour-là)
+  const pac = {}, col = {}, ps = DV && DV.s && DV.s.PAC_kWh;
+  if (ps) DV.days.forEach((k, i) => { if (ok_(ps.k[i])) pac[k] = {kwh: ps.k[i], eur: ps.e[i]}; col[k] = DV.c[i]; });
   const today = H.today, yest = new Date(new Date(today + "T12:00:00").getTime() - 864e5).toLocaleDateString("sv-SE");
-  const sum = (from, to) => { let kg = 0, n = 0; for (const k in C.days){ if (k >= from && k <= to && C.days[k] > 0){ kg += C.days[k]; n++; } } return {kg, n}; };
   const back = d => new Date(new Date(yest + "T12:00:00").getTime() - d * 864e5).toLocaleDateString("sv-SE");
+  const sum = (from, to) => { let kg = 0, pe = 0, pkwh = 0, np = 0; for (const k in C.days){ if (k >= from && k <= to && C.days[k] > 0) kg += C.days[k]; }
+    for (const k in pac){ if (k >= from && k <= to){ pkwh += pac[k].kwh || 0; if (ok_(pac[k].eur)){ pe += pac[k].eur; np++; } } } return {kg, pe, pkwh, np}; };
   const S = sum(C.from, yest), M = sum(yest.slice(0, 8) + "01", yest), W = sum(back(6), yest);
-  const L = (lab, o) => line(lab, `${fr(o.kg, 0)} kg<small>${fr(o.kg / C.kgSac, 1)} sacs</small>`, fE(eur(o.kg)), {bM: true});
+  const L = (lab, o) => line(lab, `<small>PAC ${o.np ? fE(o.pe) : "—"} · poêle ${fE(eur(o.kg))}</small>`, o.np ? fE(o.pe + (eur(o.kg) || 0)) : fE(eur(o.kg)), {bM: true});
   el.innerHTML = [
-    L(`Cette saison<small>depuis le ${shortDay(Object.keys(C.days).sort()[0] || C.from)}</small>`, S),
-    L(`${MOIS[+yest.slice(5, 7) - 1][0].toUpperCase() + MOIS[+yest.slice(5, 7) - 1].slice(1)}<small>jusqu'à hier</small>`, M),
     L("7 derniers jours", W),
-    line(`Par jour de chauffe<small>${S.n} jour${S.n > 1 ? "s" : ""} avec le poêle allumé</small>`, S.n ? `${fr(S.kg / S.n, 1)} kg` : "—", S.n ? fE(eur(S.kg / S.n)) : "—", {bM: true})
+    L(`${MOIS[+yest.slice(5, 7) - 1][0].toUpperCase() + MOIS[+yest.slice(5, 7) - 1].slice(1)}<small>jusqu'à hier</small>`, M),
+    line(`Poêle cette saison<small>depuis le ${shortDay(Object.keys(C.days).sort()[0] || C.from)}</small>`, `${fr(S.kg, 0)} kg<small>${fr(S.kg / C.kgSac, 1)} sacs</small>`, fE(eur(S.kg)), {bM: true})
   ].join("");
   const items = [];
-  for (let i = 29; i >= 0; i--){ const k = back(i), kg = C.days[k] || 0; items.push({key: k, label: shortDay(k), v: {kg}, k}); }
-  $("chaufChartW").hidden = !items.some(it => it.v.kg > 0);
-  if (!$("chaufChartW").hidden) barChart($("cChauf"), items, [{key: "kg", color: "#F5B83D"}], {stack: true, unit: " kg", every: 3, aria: "Granulés brûlés par jour",
-    onPick: it => pickTable($("cChaufPick"), [["Jour", `${shortDay(it.k)}<small> </small>`], ["Granulés", fr(it.v.kg, 1) + " kg"], ["Coût", fE(eur(it.v.kg)), true]])});
-  const ctl = ok_(C.sacs) ? ` Contrôle : ${fr(C.sacs, 0)} sac${C.sacs > 1 ? "s" : ""} ouvert${C.sacs > 1 ? "s" : ""} cette saison, soit ${fr(C.sacs * C.kgSac, 0)} kg chargés.` : "";
-  $("chaufNote").textContent = `Granulés estimés d'après la puissance du poêle (0,6 kg/h en P1 à 1,6 kg/h en P5), comme la jauge de la trémie. Prix : ${fE(C.prix)} le sac de ${C.kgSac} kg.${ctl}`;
+  for (let i = 29; i >= 0; i--){ const k = back(i), kg = C.days[k] || 0, p = pac[k];
+    items.push({key: k, label: shortDay(k), v: {pac: p && ok_(p.eur) ? p.eur : 0, poele: eur(kg) || 0}, k, kg, p, mark: col[k] ? TDOT[col[k]] : null}); }
+  $("chaufChartW").hidden = !items.some(it => it.v.pac > 0 || it.v.poele > 0);
+  if (!$("chaufChartW").hidden) barChart($("cChauf"), items, [{key: "pac", color: "#5FD3A0"}, {key: "poele", color: "#F5B83D"}], {stack: true, money: true, unit: " €", every: 3, aria: "Coût de la PAC et du poêle par jour",
+    onPick: it => pickTable($("cChaufPick"), [["Jour", `${dayShort(it.k)}<small>${col[it.k] || " "}</small>`], ["PAC", it.p ? `${fE(it.p.eur)}<small>${fr(it.p.kwh, 1)} kWh</small>` : "—", true], ["Poêle", `${fE(it.v.poele)}<small>${fr(it.kg, 1)} kg</small>`, true], ["Total", fE(it.v.pac + it.v.poele), true]])});
+  const ctl = ok_(C.sacs) ? ` Contrôle : ${fr(C.sacs, 0)} sac${C.sacs > 1 ? "s" : ""} ouvert${C.sacs > 1 ? "s" : ""} cette saison.` : "";
+  $("chaufNote").textContent = `PAC : kWh mesurés par Home Assistant × prix moyen payé ce jour-là (selon la couleur Tempo).${ps ? "" : " (chiffres de la PAC en chargement)"} Poêle : granulés estimés d'après sa puissance (0,6 kg/h en P1 à 1,6 kg/h en P5), à ${fE(C.prix)} le sac de ${C.kgSac} kg.${ctl}`;
 }
 function nowMin(){ const t = new Date(); return t.getHours() * 60 + t.getMinutes(); }
 function renderPoele(){
