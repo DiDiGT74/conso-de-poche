@@ -280,7 +280,7 @@ function parseJours_(S, rows) {
       tar[k] = Math.max(0, a - b); buy += tar[k];
     });
     if (!ok) return;
-    const byC = { B: tar.HCJB + tar.HPJB, W: tar.HCJW + tar.HPJW, R: tar.HCJR + tar.HPJR };
+    const byC = dayColorBy_(tar);
     const c = Object.keys(byC).sort((x, y) => byC[y] - byC[x])[0];
     const pr = priceAt_(S, r.day);
     const cost = pr ? TAR.reduce((s, k) => s + tar[k] * pr[k], 0) : null;
@@ -315,7 +315,7 @@ function parseSeason_(S, name, rows) {
   rows.slice(1).forEach((r, i) => {
     const k = parseDay_(r[0]); if (!k) return;
     const kwh = num_(r[7]), eur = num_(r[10]);
-    const byC = { B: g(r, cols.HCJB) + g(r, cols.HPJB), W: g(r, cols.HCJW) + g(r, cols.HPJW), R: g(r, cols.HCJR) + g(r, cols.HPJR) };
+    const byC = dayColorBy_({ HCJB: g(r, cols.HCJB), HPJB: g(r, cols.HPJB), HCJW: g(r, cols.HCJW), HPJW: g(r, cols.HPJW), HCJR: g(r, cols.HCJR), HPJR: g(r, cols.HPJR) });
     const c = Object.keys(byC).sort((x, y) => byC[y] - byC[x])[0];
     map[k] = { kwh: kwh > 0 ? kwh : null, eur: kwh > 0 ? eur : null, row: i + 4,
       sol: iSol >= 0 ? num_(r[iSol]) : null, gain: iGain >= 0 ? num_(r[iGain]) : null,
@@ -402,7 +402,7 @@ function nowBlock_(S) {
       const midnight = from === lDay, sol = sA != null && sB != null ? Math.max(0, sA - sB) : null;
       // Coût : kWh de chaque registre Tempo × son prix (onglet Tarifs, sinon prix de l'onglet de saison)
       const pr = priceAt_(S, lDay), eur = pr ? TAR.reduce((s, k) => s + tar[k] * pr[k], 0) : null;
-      const byC = { B: tar.HCJB + tar.HPJB, W: tar.HCJW + tar.HPJW, R: tar.HCJR + tar.HPJR };
+      const byC = dayColorBy_(tar);
       const c = Object.keys(byC).sort((x, y) => byC[y] - byC[x])[0];
       const color = (midnight && tempoName_(L.Tempo_jour)) || (byC[c] > 0 ? COLOR_OF[c] : tempoName_(L.Tempo_jour));
       const gain = sol != null && pr && color ? sol * pr[{ Bleu: 'HPJB', Blanc: 'HPJW', Rouge: 'HPJR' }[color]] : null;
@@ -451,6 +451,14 @@ function sol_(S) {
     if (m && String(m.v).trim()) out.meteo = { v: String(m.v).trim().toLowerCase(), k: Utilities.formatDate(m.t, TZ, 'yyyy-MM-dd') };
   }
   return out;
+}
+/* Couleur Tempo d'un jour d'après les kWh par registre (minuit → minuit). Les heures creuses de 0 h à 6 h
+ * appartiennent au jour Tempo de la veille : on ne regarde donc que les heures pleines (6 h → 22 h), entièrement
+ * dans le jour. Repli sur tous les registres seulement si aucune heure pleine n'a été comptée. */
+function dayColorBy_(t) {
+  const hp = { B: t.HPJB || 0, W: t.HPJW || 0, R: t.HPJR || 0 };
+  if (hp.B + hp.W + hp.R > 0) return hp;
+  return { B: (t.HCJB || 0) + hp.B, W: (t.HCJW || 0) + hp.W, R: (t.HCJR || 0) + hp.R };
 }
 function tempoName_(s) {
   s = String(s || '').toLowerCase();
