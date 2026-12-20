@@ -310,6 +310,8 @@ function parseSeason_(S, name, rows) {
   const idx = h => head.indexOf(h);
   const cols = { HCJW: idx('HC Blanc'), HPJW: idx('HP Blanc'), HCJB: idx('HC Bleu'), HPJB: idx('HP Bleu'), HCJR: idx('HC Rouge'), HPJR: idx('HP Rouge') };
   const iSol = idx('Kw Solaire'), iGain = idx('Solaire gain'), iCar = idx('Montant voiture');
+  // € réels de la recharge (colonne M, 1re colonne « Voiture », prix HC du fichier)
+  const iCarEur = iCar > 0 && head[iCar - 1] === 'Voiture' ? iCar - 1 : -1;
   const g = (r, i) => i >= 0 ? (num_(r[i]) || 0) : 0;
   const map = {};
   rows.slice(1).forEach((r, i) => {
@@ -319,7 +321,7 @@ function parseSeason_(S, name, rows) {
     const c = Object.keys(byC).sort((x, y) => byC[y] - byC[x])[0];
     map[k] = { kwh: kwh > 0 ? kwh : null, eur: kwh > 0 ? eur : null, row: i + 4,
       sol: iSol >= 0 ? num_(r[iSol]) : null, gain: iGain >= 0 ? num_(r[iGain]) : null,
-      tesla: iCar >= 0 ? num_(r[iCar]) : null, color: byC[c] > 0 ? COLOR_OF[c] : null };
+      tesla: iCar >= 0 ? num_(r[iCar]) : null, teslaEur: iCarEur >= 0 ? num_(r[iCarEur]) : null, color: byC[c] > 0 ? COLOR_OF[c] : null };
   });
   S.seasons[name] = map;
 }
@@ -336,7 +338,7 @@ function day_(S, k) {
     if (p) gain = sol * p[{ Bleu: 'HPJB', Blanc: 'HPJW', Rouge: 'HPJR' }[c]];
   }
   return { k: k, kwh: kwh, eur: fromFile ? s.eur : (j ? j.cost : null), sol: sol, gain: gain, fromFile: fromFile,
-    color: (j && j.color) || (s && s.color) || null, hc: j ? j.hc : null, hp: j ? j.hp : null, tesla: s ? s.tesla : null, dev: j ? j.dev : null };
+    color: (j && j.color) || (s && s.color) || null, hc: j ? j.hc : null, hp: j ? j.hp : null, tesla: s ? s.tesla : null, teslaEur: s ? s.teslaEur : null, dev: j ? j.dev : null };
 }
 function sumDays_(S, from, to) {
   let kwh = 0, eur = 0, sol = 0, n = 0, missing = 0;
@@ -599,17 +601,18 @@ function seasons_(S) {
 }
 function monthDev_(S, first, y) {
   const m = sumDays_(S, first, y), avg = m.kwh ? m.eur / m.kwh : 0;
-  const dev = {}; let tesla = 0, n = 0;
+  const dev = {}; let tesla = 0, teslaEur = 0, n = 0;
   for (let k = first; k <= y; k = addDays_(k, 1)) {
     const d = day_(S, k); if (!d) continue;
     n++; tesla += d.tesla || 0;
+    if (d.tesla) teslaEur += d.teslaEur != null ? d.teslaEur : d.tesla * avg;
     if (d.dev) DEVICES.forEach(dd => { if (d.dev[dd[0]] != null) dev[dd[0]] = (dev[dd[0]] || 0) + d.dev[dd[0]]; });
   }
   if (!n) return null;
   const total = m.kwh + m.sol;
   let known = tesla;
   const list = DEVICES.filter(dd => dev[dd[0]] != null).map(dd => { known += dev[dd[0]]; return { name: dd[1], kwh: dev[dd[0]], eur: dev[dd[0]] * avg, key: dd[0] }; });
-  if (tesla) list.push({ name: 'Tesla (recharge)', kwh: tesla, eur: tesla * avg, key: 'tesla' });
+  if (tesla) list.push({ name: 'Tesla (recharge)', kwh: tesla, eur: teslaEur, key: 'tesla' });
   list.sort((a, b) => b.kwh - a.kwh);
   list.push({ name: 'Non identifié', kwh: Math.max(0, total - known), eur: Math.max(0, total - known) * avg });
   list.forEach(l => { l.share = total ? l.kwh / total : 0; });
@@ -784,7 +787,7 @@ function getDev_(force) {
     const avg = d && d.kwh > 0 && d.eur != null ? d.eur / d.kwh : null;
     let v = null, e = null;
     if (key === 'Solaire_kWh') { v = d ? d.sol : null; e = d ? d.gain : null; }
-    else if (key === 'tesla') { v = d ? d.tesla : null; e = v != null && avg != null ? v * avg : null; }
+    else if (key === 'tesla') { v = d ? d.tesla : null; e = d && d.teslaEur != null ? d.teslaEur : (v != null && avg != null ? v * avg : null); }
     else { v = j && j.dev ? j.dev[key] : null; if (v === undefined) v = null; e = v != null && avg != null ? v * avg : null; }
     return [v, e];
   };
